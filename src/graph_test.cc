@@ -436,7 +436,7 @@ TEST_F(GraphTest, DepfileOverride) {
 "build out: r in\n"
 "  depfile = y\n"));
   Edge* edge = GetNode("out")->in_edge();
-  EXPECT_EQ("y", edge->GetBinding("depfile"));
+  EXPECT_EQ("y", edge->GetBinding("depfile", false));
 }
 
 // Check that overridden values show up in expansion of rule-level bindings.
@@ -448,7 +448,7 @@ TEST_F(GraphTest, DepfileOverrideParent) {
 "build out: r in\n"
 "  depfile = y\n"));
   Edge* edge = GetNode("out")->in_edge();
-  EXPECT_EQ("depfile is y", edge->GetBinding("command"));
+  EXPECT_EQ("depfile is y", edge->GetBinding("command", false));
 }
 
 // Verify that building a nested phony rule prints "no work to do"

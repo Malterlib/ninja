@@ -699,7 +699,7 @@ bool FakeCommandRunner::StartCommand(Edge* edge, int version) {
       fs_->Create("d.d", content);
     }
   } else if (edge->rule().name() == "touch-implicit-dep-out") {
-    string dep = edge->GetBinding("test_dependency");
+    string dep = edge->GetBinding("test_dependency", false);
     fs_->Tick();
     fs_->Create(dep, "");
     fs_->Tick();
@@ -708,7 +708,7 @@ bool FakeCommandRunner::StartCommand(Edge* edge, int version) {
       fs_->Create((*out)->path(), "");
     }
   } else if (edge->rule().name() == "touch-out-implicit-dep") {
-    string dep = edge->GetBinding("test_dependency");
+    string dep = edge->GetBinding("test_dependency", false);
     for (vector<Node*>::iterator out = edge->outputs_.begin();
          out != edge->outputs_.end(); ++out) {
       fs_->Create((*out)->path(), "");
@@ -716,7 +716,7 @@ bool FakeCommandRunner::StartCommand(Edge* edge, int version) {
     fs_->Tick();
     fs_->Create(dep, "");
   } else if (edge->rule().name() == "generate-depfile") {
-    string dep = edge->GetBinding("test_dependency");
+    string dep = edge->GetBinding("test_dependency", false);
     bool touch_dep = edge->GetBindingBool("touch_dependency");
     string depfile = edge->GetUnescapedDepfile();
     if (touch_dep) {
@@ -731,7 +731,7 @@ bool FakeCommandRunner::StartCommand(Edge* edge, int version) {
     }
     fs_->Create(depfile, contents);
   } else if (edge->rule().name() == "long-cc") {
-    string dep = edge->GetBinding("test_dependency");
+    string dep = edge->GetBinding("test_dependency", false);
     string depfile = edge->GetUnescapedDepfile();
     string contents;
     for (vector<Node*>::iterator out = edge->outputs_.begin();
@@ -786,7 +786,7 @@ BuildResult FakeCommandRunner::WaitForCommand() {
   }
 
   if (edge->rule().name() == "cp_multi_msvc") {
-    const std::string prefix = edge->GetBinding("msvc_deps_prefix");
+    const std::string prefix = edge->GetBinding("msvc_deps_prefix", false);
     for (std::vector<Node*>::iterator in = edge->inputs_.begin();
          in != edge->inputs_.end(); ++in) {
       output += prefix + (*in)->path() + '\n';
@@ -804,7 +804,7 @@ BuildResult FakeCommandRunner::WaitForCommand() {
   // Note: only the first and third time the rule is run per test is the file modified, so
   // the test can verify that subsequent runs without the race have no work to do.
   if (edge->rule().name() == "long-cc") {
-    string dep = edge->GetBinding("test_dependency");
+    string dep = edge->GetBinding("test_dependency", false);
     if (fs_->now_ == 4)
       fs_->files_[dep].mtime = 3;
     if (fs_->now_ == 10)
@@ -814,7 +814,8 @@ BuildResult FakeCommandRunner::WaitForCommand() {
   // Provide a way for test cases to verify when an edge finishes that
   // some other edge is still active.  This is useful for test cases
   // covering behavior involving multiple active edges.
-  const string& verify_active_edge = edge->GetBinding("verify_active_edge");
+  const string& verify_active_edge =
+      edge->GetBinding("verify_active_edge", false);
   if (!verify_active_edge.empty()) {
     bool verify_active_edge_found = false;
     for (vector<Edge*>::iterator i = active_edges_.begin();
