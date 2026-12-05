@@ -3401,6 +3401,79 @@ TEST_F(BuildWithDepsLogTest, RestatDepfileDependencyDepsLog) {
   }
 }
 
+TEST_F(BuildWithDepsLogTest, RestatCleanedInputLoadsDepsOfDependents) {
+  string err;
+  const char* manifest =
+      "rule true\n"
+      "  command = true\n"
+      "  restat = 1\n"
+      "rule cc\n"
+      "  command = cc $in\n"
+      "  deps = gcc\n"
+      "  depfile = $out.d\n"
+      "build gen.h: true gen.in\n"
+      "build pch: cc pch.h | gen.h\n"
+      "build obj.o: cc obj.c | pch\n";
+
+  fs_.Create("gen.in", "");
+  fs_.Create("pch.h", "");
+  fs_.Create("obj.c", "");
+  fs_.Create("other.h", "");
+
+  {
+    State state;
+    ASSERT_NO_FATAL_FAILURE(AssertParse(&state, manifest));
+
+    DepsLog deps_log;
+    ASSERT_TRUE(deps_log.OpenForWrite(deps_log_file_.path(), &err));
+    ASSERT_EQ("", err);
+
+    Builder builder(&state, config_, NULL, &deps_log, &fs_, &status_, 0);
+    builder.command_runner_.reset(&command_runner_);
+    SafeRelease protect(&builder);
+    EXPECT_TRUE(builder.AddTarget("obj.o", &err));
+    ASSERT_EQ("", err);
+    fs_.Create("pch.d", "pch: pch.h gen.h\n");
+    fs_.Create("obj.o.d", "obj.o: obj.c pch.h gen.h other.h\n");
+    EXPECT_EQ(builder.Build(&err), ExitSuccess);
+    EXPECT_EQ("", err);
+    EXPECT_EQ(3u, command_runner_.commands_ran_.size());
+
+    deps_log.Close();
+  }
+
+  {
+    State state;
+    ASSERT_NO_FATAL_FAILURE(AssertParse(&state, manifest));
+
+    // The true rule leaves gen.h missing, so the initial scan marks pch
+    // dirty and defers loading obj.o's logged deps.
+    fs_.Tick();
+    fs_.Create("gen.in", "");
+    fs_.Create("other.h", "");
+
+    DepsLog deps_log;
+    ASSERT_TRUE(deps_log.Load(deps_log_file_.path(), &state, &err));
+    ASSERT_TRUE(deps_log.OpenForWrite(deps_log_file_.path(), &err));
+
+    Builder builder(&state, config_, NULL, &deps_log, &fs_, &status_, 0);
+    builder.command_runner_.reset(&command_runner_);
+    SafeRelease protect(&builder);
+    command_runner_.commands_ran_.clear();
+    EXPECT_TRUE(builder.AddTarget("obj.o", &err));
+    ASSERT_EQ("", err);
+    fs_.Create("obj.o.d", "obj.o: obj.c pch.h gen.h other.h\n");
+    EXPECT_EQ(builder.Build(&err), ExitSuccess);
+    EXPECT_EQ("", err);
+
+    ASSERT_EQ(2u, command_runner_.commands_ran_.size());
+    EXPECT_EQ("true", command_runner_.commands_ran_[0]);
+    EXPECT_EQ("cc obj.c", command_runner_.commands_ran_[1]);
+
+    deps_log.Close();
+  }
+}
+
 TEST_F(BuildWithDepsLogTest, DepFileOKDepsLog) {
   string err;
   const char* manifest =
