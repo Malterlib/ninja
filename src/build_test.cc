@@ -3474,6 +3474,99 @@ TEST_F(BuildWithDepsLogTest, RestatCleanedInputLoadsDepsOfDependents) {
   }
 }
 
+TEST_F(BuildWithDepsLogTest, RestatCleanedInputRebuildsOnlyDirtyDependents) {
+  const string rules =
+      "rule true\n"
+      "  command = true\n"
+      "  restat = 1\n"
+      "rule cc\n"
+      "  command = cc $in\n"
+      "  deps = gcc\n"
+      "  depfile = $out.d\n"
+      "build gen.h: true gen.in\n"
+      "build pch: cc pch.h | gen.h\n";
+  const string obj_a = "build objA.o: cc objA.c | pch\n";
+  const string obj_others =
+      "build objB.o: cc objB.c | pch\n"
+      "build objC.o: cc objC.c | pch\n";
+
+  // CleanNode visits pch's consumers in manifest order.
+  for (bool obj_a_first : { true, false }) {
+    SCOPED_TRACE(obj_a_first ? "objA.o first" : "objA.o last");
+    const string manifest =
+        rules + (obj_a_first ? obj_a + obj_others : obj_others + obj_a);
+    ScopedFilePath deps_log_file(obj_a_first ? "ninja_deps_first"
+                                             : "ninja_deps_last");
+    string err;
+
+    fs_.Tick();
+    fs_.Create("gen.in", "");
+    fs_.Create("pch.h", "");
+    fs_.Create("objA.c", "");
+    fs_.Create("objB.c", "");
+    fs_.Create("objC.c", "");
+    fs_.Create("other.h", "");
+
+    {
+      State state;
+      ASSERT_NO_FATAL_FAILURE(AssertParse(&state, manifest.c_str()));
+
+      DepsLog deps_log;
+      ASSERT_TRUE(deps_log.OpenForWrite(deps_log_file.path(), &err));
+      ASSERT_EQ("", err);
+
+      Builder builder(&state, config_, NULL, &deps_log, &fs_, &status_, 0);
+      builder.command_runner_.reset(&command_runner_);
+      SafeRelease protect(&builder);
+      command_runner_.commands_ran_.clear();
+      EXPECT_TRUE(builder.AddTarget("objA.o", &err));
+      EXPECT_TRUE(builder.AddTarget("objB.o", &err));
+      EXPECT_TRUE(builder.AddTarget("objC.o", &err));
+      ASSERT_EQ("", err);
+      fs_.Create("pch.d", "pch: pch.h gen.h\n");
+      fs_.Create("objA.o.d", "objA.o: objA.c pch.h gen.h other.h\n");
+      fs_.Create("objB.o.d", "objB.o: objB.c pch.h gen.h\n");
+      fs_.Create("objC.o.d", "objC.o: objC.c pch.h gen.h\n");
+      EXPECT_EQ(builder.Build(&err), ExitSuccess);
+      EXPECT_EQ("", err);
+      EXPECT_EQ(5u, command_runner_.commands_ran_.size());
+
+      deps_log.Close();
+    }
+
+    {
+      State state;
+      ASSERT_NO_FATAL_FAILURE(AssertParse(&state, manifest.c_str()));
+
+      fs_.Tick();
+      fs_.Create("gen.in", "");
+      fs_.Create("other.h", "");
+
+      DepsLog deps_log;
+      ASSERT_TRUE(deps_log.Load(deps_log_file.path(), &state, &err));
+      ASSERT_TRUE(deps_log.OpenForWrite(deps_log_file.path(), &err));
+
+      Builder builder(&state, config_, NULL, &deps_log, &fs_, &status_, 0);
+      builder.command_runner_.reset(&command_runner_);
+      SafeRelease protect(&builder);
+      command_runner_.commands_ran_.clear();
+      EXPECT_TRUE(builder.AddTarget("objA.o", &err));
+      EXPECT_TRUE(builder.AddTarget("objB.o", &err));
+      EXPECT_TRUE(builder.AddTarget("objC.o", &err));
+      ASSERT_EQ("", err);
+      fs_.Create("objA.o.d", "objA.o: objA.c pch.h gen.h other.h\n");
+      EXPECT_EQ(builder.Build(&err), ExitSuccess);
+      EXPECT_EQ("", err);
+
+      ASSERT_EQ(2u, command_runner_.commands_ran_.size());
+      EXPECT_EQ("true", command_runner_.commands_ran_[0]);
+      EXPECT_EQ("cc objA.c", command_runner_.commands_ran_[1]);
+
+      deps_log.Close();
+    }
+  }
+}
+
 TEST_F(BuildWithDepsLogTest, DepFileOKDepsLog) {
   string err;
   const char* manifest =

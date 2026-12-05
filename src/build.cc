@@ -442,7 +442,6 @@ bool Plan::CleanNode(DependencyScan* scan, Node* node,
   using SkipEdge = DependencyScan::SkipEdge;
   using CleanEdge = DependencyScan::CleanEdge;
   using DirtyEdge = DependencyScan::DirtyEdge;
-  const bool dirty_init = node->dirty();
   node->set_dirty(false);
 
   // Index access used: iterators may be invalidated.
@@ -506,9 +505,6 @@ bool Plan::CleanNode(DependencyScan* scan, Node* node,
         }
       } else {
         assert(std::holds_alternative<DirtyEdge>(*dirty_state));
-
-        // 'out_edge' is not removed, preserve dirty state of node
-        node->set_dirty(dirty_init);
 
         // add newly added input edges of 'out_egde' to build-plan.
         const EdgeInputsRange& new_deps =
